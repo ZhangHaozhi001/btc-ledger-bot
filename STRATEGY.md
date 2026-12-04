@@ -18,8 +18,14 @@ it has been sent and runs a Donchian channel pair per asset:
   (8 hours), the bot sells the whole position. The exit channel is deliberately three
   times faster than the entry channel: trends are entered slowly and left quickly, so a
   failed breakout costs one round trip of fees plus a small slide, not a long bleed.
-- **Re-entry.** After an exit, the asset sits out 4 steps (an hour) before a new breakout
+- **Re-entry.** After an exit, the asset sits out 8 steps (two hours) before a new breakout
   can re-enter it, so a price oscillating on the channel edge cannot churn the account.
+- **Circuit breaker.** If total holdings fall 4% below their running peak, the bot sells
+  every position and sits out 64 steps (16 hours); the peak then resets to the tripped
+  level, so one deep slide cannot lock it out for the rest of the run. On the practice
+  window it never trips — it is insurance for the unseen final window, not a return
+  source. (A tighter 3% version was tested and rejected: it fired twice and cut the
+  recoveries it was meant to protect.)
 - **Sizing.** 25% of total holdings per asset, never more than the free BTC can fund
   (a buy is shrunk, or skipped when it cannot reach the 20% minimum trade). With three
   assets the account is at most ~75% invested, and only while all three are breaking out.

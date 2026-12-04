@@ -4,7 +4,8 @@ A trading bot for the make.fun **BTC Ledger** contest (protocol `agent-fun/btc-l
 It starts with 1 BTC of paper money and trades ETH, SOL and RAY against BTC on 15-minute
 candles, paying a 0.3% fee per fill. The contest scores `final BTC × (1 − worst drawdown)`,
 so the bot is a slow, drawdown-shy trend follower: it buys 24-hour breakouts, sells on an
-8-hour breakdown, and otherwise sits in BTC. The full reasoning is in [STRATEGY.md](STRATEGY.md).
+8-hour breakdown, and otherwise sits in BTC, with a 4% equity circuit breaker behind it
+all. The full reasoning is in [STRATEGY.md](STRATEGY.md).
 
 ## Layout
 

@@ -5,7 +5,9 @@
 // asset whose close has just broken above every close of the last 24 hours (96 candles),
 // holds 25% of total holdings per asset at most, and sells everything in an asset once its
 // close falls under the lowest close of the last 8 hours (32 candles). Most candles are
-// answered with a hold; on the practice window it trades single-digit times.
+// answered with a hold; on the practice window it trades single-digit times. Behind it
+// all sits an equity circuit breaker: a 4% fall from the running peak flattens every
+// position and keeps the bot in BTC for 64 steps, so one bad slide cannot compound.
 //
 // Protocol (agent-fun/btc-ledger/v1): one JSON candle per line on stdin, quoted in BTC
 // (pBTC per whole unit, integer strings), one JSON decision per line on stdout:
@@ -25,7 +27,9 @@ const FEE_DEN = 10_000n;
 const ENTRY_N = 96; // closes in the entry channel: 24 hours
 const EXIT_N = 32; // closes in the exit channel: 8 hours
 const SIZE_PCT = 25; // one position's target size, percent of total holdings
-const REENTRY_STEPS = 4; // steps to sit out after an exit before re-entering that asset
+const REENTRY_STEPS = 8; // steps to sit out after an exit before re-entering that asset
+const BREAKER_DROP_PCT = 4; // equity fall from its running peak that trips the circuit breaker
+const BREAKER_HALT_STEPS = 64; // steps the breaker keeps the bot flat: 16 hours
 const UNIVERSE = ['ETH', 'SOL', 'RAY'] as const;
 
 const HOLD = { action: 'hold' } as const;
@@ -48,6 +52,8 @@ const latest = new Map<string, bigint>(); // each asset's latest close, for valu
 let btc = PBTC; // settled BTC balance, pBTC
 let stepIdx = -1; // index of the current 15-minute step, counted off the lines' close times
 let lastT: number | null = null;
+let peakEquity = 0n; // highest total holdings seen so far, the breaker's reference
+let haltUntilStep = -1_000_000_000; // while stepIdx is below this, the breaker keeps the bot flat
 
 function stateOf(asset: string): AssetState {
   let s = states.get(asset);
@@ -182,12 +188,27 @@ function decide(line: string): object {
   latest.set(asset, BigInt(close));
   s.closes.push(BigInt(close));
 
+  const e = equityView();
+  if (e > peakEquity) peakEquity = e;
+  if (
+    stepIdx >= haltUntilStep &&
+    peakEquity > 0n &&
+    e * 100n <= peakEquity * BigInt(100 - BREAKER_DROP_PCT)
+  ) {
+    // Circuit breaker: holdings fell BREAKER_DROP_PCT off their peak. Flatten everything
+    // (each position sells as its next line arrives) and sit out BREAKER_HALT_STEPS. The
+    // peak resets to the tripped level, so one deep slide cannot lock the bot out forever.
+    haltUntilStep = stepIdx + BREAKER_HALT_STEPS;
+    peakEquity = e;
+  }
+
   if (s.qty > 0n) {
-    if (exitSignal(s)) return sellAll(asset, s, equityView()) ?? HOLD;
+    if (stepIdx < haltUntilStep || exitSignal(s)) return sellAll(asset, s, e) ?? HOLD;
     return HOLD;
   }
+  if (stepIdx < haltUntilStep) return HOLD;
   if (stepIdx - s.lastExitStep < REENTRY_STEPS) return HOLD;
-  if (entrySignal(s)) return buy(asset, s, equityView()) ?? HOLD;
+  if (entrySignal(s)) return buy(asset, s, e) ?? HOLD;
   return HOLD;
 }
 
